@@ -221,3 +221,9 @@ body:has(.dialog){overflow:hidden}
 .more-mapping>summary{font-weight:600;padding:4px 0 10px}
 .more-mapping:not([open])>summary{padding-bottom:0}
 .more-mapping[open]>.fields,.more-mapping[open]>h3,.more-mapping[open]>small{margin-top:12px}
+
+.multiStats{padding:13px 18px;margin:14px 0;display:grid;gap:8px}
+.statline{display:flex;align-items:center;gap:10px 28px;flex-wrap:wrap;font-size:13px}
+.statline strong{color:#4056c9;font-size:18px;margin:0 5px}
+.turnbox{background:#f7f9fe;border:1px solid #dee5f2;border-radius:10px;margin:12px 0;padding:14px;overflow-wrap:anywhere;display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.turnbox .answer{overflow:auto}.turnbox textarea{min-height:54px}.turnbox .tag{flex-shrink:0}

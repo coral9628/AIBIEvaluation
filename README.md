@@ -4,6 +4,8 @@
 
 ## 目录
 
+- [多轮对话评测 P0 需求文档及验收步骤](app/多轮对话评测PRD.md)
+
 - [app](app/README.md) 当前 Vue 3、TypeScript、Fastify、SQLite 模拟工作台
 - [learning/week1.md](learning/week1.md) 制造业 BI 业务学习资料
 - [learning/early-demo](learning/early-demo/README.md) 早期 Java 演示、需求文档与技术验证

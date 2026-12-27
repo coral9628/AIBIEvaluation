@@ -21,8 +21,8 @@ export function ensure(test:unknown,msg:string):asserts test { if(!test)throw ne
 export const tidy=(s:any)=>String(s??'').trim()
 export const splitLines=(s:string)=>s.split(/\r?\n/).map(tidy).filter(Boolean)
 export const key=(c:any)=>[c.agent,c.code,c.role].join('~')
-export const fingerprint=(c:any)=>JSON.stringify([c.q,c.context,c.mode,c.gold,c.forbid,c.risk,c.group,c.approved,c.proof])
-export type Item={agent:string,code:string,group:string,q:string,role:string,context:string,mode:string,gold:string,forbid:string,proof:string,risk:boolean,approved:boolean,rev:number,link?:string}
+export const fingerprint=(c:any)=>JSON.stringify([c.q,c.context,c.mode,c.gold,c.forbid,c.risk,c.group,c.approved,c.proof,c.turns])
+export type Item={agent:string,code:string,group:string,q:string,role:string,context:string,mode:string,gold:string,forbid:string,proof:string,risk:boolean,approved:boolean,rev:number,link?:string,turns?:{q:string,mode:string,gold:string}[]}
 export function clean(raw:any):Item {
   const c:Item={agent:tidy(raw.agent),code:tidy(raw.code),q:tidy(raw.q),group:tidy(raw.group)||'其他',context:tidy(raw.context),role:tidy(raw.role),gold:tidy(raw.gold),mode:tidy(raw.mode)||'人工复核',proof:tidy(raw.proof),forbid:tidy(raw.forbid),risk:!!raw.risk,approved:!!raw.approved,rev:0}
   ensure(agent(c.agent)&&(person(c.role)||c.role==='unassigned'&&!c.approved),'Agent 或测试身份无效')
@@ -30,6 +30,18 @@ export function clean(raw:any):Item {
   ensure(c.q&&c.q.length<=800&&c.group.length<=40,'需要问题，问题限 800 字，分类限 40 字')
   ensure(modes.includes(c.mode),'不支持的判定规则')
   ensure(splitLines(c.context).length<=8&&[c.context,c.forbid,c.gold,c.proof].every(x=>x.length<=2400),'最多 8 轮前文，单项不能超过 2400 字')
+  if(raw.turns!==undefined){
+    const questions=splitLines(c.context)
+    ensure(Array.isArray(raw.turns)&&questions.length>0&&questions.length===raw.turns.length,'逐轮预期需与前置问题一一对应')
+    c.turns=questions.map((q,i)=>{
+      const t=raw.turns[i]
+      ensure(t?.q===q,'第 '+(i+1)+' 轮问题已变化，请重新确认预期')
+      try{
+        const {mode,gold}=clean({...c,context:'',q,mode:t.mode,gold:t.gold})
+        return {q,mode,gold}
+      }catch(e:any){throw Error('第 '+(i+1)+' 轮：'+e.message)}
+    })
+  }
   if(c.approved) {
     ensure(c.gold,'正式用例必须填写预期')
     if(c.mode==='数值')ensure(number(c.gold),'数值预期请填数字或百分比，例如 125 万元')

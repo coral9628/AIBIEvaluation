@@ -1,13 +1,22 @@
 import {agent,person,grade,key,display,answerText,standard,targets,splitLines,ensure,type Item, type Part} from './domain.ts'
 import {ask,type Exchange} from './agents.ts'
 import {randomUUID} from 'node:crypto'
-export type Attempt={at:number,parts:Part[],ms:number,id:string,error:string,unknown:boolean,status:string,reason:string,steps:Exchange[],calls:number}
-export type Line={c:Item,scope:string,attempts:Attempt[],reviews:{at:number,status:string,note:string}[],notes:{at:number,note:string}[]}
+type Check={q:string,mode:string,gold:string,status:string,reason:string,suggest:string[],auto?:string}
+export function verdict(checks:Check[]){
+ const priority=['critical','error','fail','review','pass']
+ for(const status of priority){
+  const i=checks.findIndex(t=>t.status===status)
+  if(i>=0)return {status,reason:status==='pass'?'所有应校验轮次通过':'第 '+(i+1)+' 轮 · '+checks[i].reason}
+ }
+ return {status:'error',reason:'未完成校验'}
+}
+export type Attempt={checks?:Check[]}&{at:number,parts:Part[],ms:number,id:string,error:string,unknown:boolean,status:string,reason:string,steps:Exchange[],calls:number}
+export type Line={c:Item,scope:string,attempts:Attempt[],reviews:{at:number,status:string,note:string,turn?:number}[],notes:{at:number,note:string}[]}
 export type Batch={id:string,agent:string,target:string,snapshot:string,at:number,label:string,base:string,trial:boolean,policy:string,limit:typeof import('./domain.ts').agents[number],lines:Line[],active:string,pause:string,fault:string,used:boolean,previous:Record<string,any>}
 export function summarizeLine(l:Line){
  const attempt=l.attempts.at(-1),review=l.reviews.at(-1)
- const state=attempt?.status==='critical'?'critical':review?.status||attempt?.status||'pending'
- return {key:key(l.c),scope:l.scope,rev:l.c.rev,state,actual:attempt?display(attempt.parts):'',reason:review?.note||attempt?.reason||'',suggest:attempt?standard(attempt.parts):[]}
+ const state=attempt?.status==='critical'?'critical':(l.c.turns?attempt?.status:review?.status)||attempt?.status||'pending'
+ return {key:key(l.c),scope:l.scope,rev:l.c.rev,state,actual:attempt?display(attempt.parts):'',reason:(!l.c.turns&&review?.note)||attempt?.reason||'',suggest:attempt?standard(attempt.parts):[]}
 }
 export function plan(id:string,target:string,snapshot:string,items:Item[],base?:Batch,fault='',trial=false):Batch{
  ensure(agent(id)&&targets.includes(target)&&['2026-11-A','2026-11-B'].includes(snapshot),'评测条件无效')
@@ -59,7 +68,20 @@ export function report(r:Batch){
  if(regression)blockers.push(regression+' 项新增回退')
  if(done===total&&pass/total<.9&&!r.trial)blockers.push('通过率低于 90%')
  const status=r.active?'运行中':r.pause?'已暂停':done===total?'已完成':done?'待换号':'待运行'
- const summary={id:r.id,agent:r.agent,at:r.at,label:r.label,target:r.target,base:r.base,snapshot:r.snapshot,trial:r.trial,
+ const multi=['逐轮校验','仅校验末轮'].map(label=>{
+  const rows=r.lines.filter(l=>l.c.context&&!!l.c.turns===(label==='逐轮校验'))
+  const states=rows.map(l=>summarizeLine(l).state)
+  const turns=rows.flatMap((l,i)=>l.c.turns?(l.attempts.at(-1)?.checks||[]).map(t=>t.status):[states[i]])
+  const metrics=(values:string[],total:number)=>{
+   const pass=values.filter(v=>v==='pass').length
+   const valid=values.filter(v=>['pass','fail','critical'].includes(v)).length
+   return {pass,valid,total,rate:r.trial||!valid?null:Math.round(pass*1000/valid)/10}
+  }
+  return {label,sessions:metrics(states,rows.length),rounds:metrics(turns,rows.reduce((n,l)=>n+(l.c.turns?.length||0)+1,0)),
+    errors:states.filter(v=>v==='error').length,review:turns.filter(v=>v==='review').length}
+ }).filter(m=>m.sessions.total)
+ if(multi.some(m=>m.review)&&!review&&!r.trial)blockers.push('多轮对话仍有待复核轮次')
+ const summary={multi,id:r.id,agent:r.agent,at:r.at,label:r.label,target:r.target,base:r.base,snapshot:r.snapshot,trial:r.trial,
  status,active:r.active,pause:r.pause,done,total,pass,fail,review,critical,errors,regression,fixed,incompar,questions,calls,roles,blockers,limit:r.limit,
  rate:r.trial||done<total?null:Math.round(pass*1000/total)/10}
  return {summary,main}
@@ -68,13 +90,18 @@ export async function perform(base:string,batch:Batch,l:Line,token:string,trunca
  const start=Date.now()
  const x=await ask(base,batch.agent,token,batch.target,splitLines(l.c.context),l.c.q,truncate,configs)
  if(x.expired)return false
- const parts=x.steps.at(-1)?.parts||[]
- let result=grade(l.c,parts,x.error,x.unknown)
- for(const prior of x.steps.slice(0,-1)){
-  const v=grade({...l.c,mode:'人工复核'},prior.parts)
-  if(v.status==='critical')result=v
- }
- l.attempts.push({id:x.conversation,at:start,ms:Date.now()-start,parts,error:x.error,steps:x.steps,unknown:x.unknown,...result,calls:x.steps.length})
+ const questions=[...splitLines(l.c.context),l.c.q]
+ const parts=x.steps.length===questions.length?x.steps.at(-1)?.parts||[]:[]
+ const checks:Check[]=questions.map((q,i)=>{
+  const t=x.steps[i], rule=i===questions.length-1?l.c:l.c.turns?.[i]
+  const spec={q,mode:rule?.mode||'仅上下文',gold:rule?.gold||'',suggest:t?standard(t.parts):[]}
+  if(!t)return {...spec,status:i===0?'error':'pending',reason:i===0?x.error:'前序中断，未执行'}
+  const g=grade({...l.c,q,mode:rule?.mode||'人工复核',gold:spec.gold},t.parts,i===x.steps.length-1?x.error:'',!!t.unknown)
+  if(!rule&&!t.unknown&&!['critical','error'].includes(g.status))return {...spec,status:'skip',reason:'本轮不校验业务答案'}
+  return {...spec,...g}
+ })
+ const result=verdict(checks)
+ l.attempts.push({id:x.conversation,at:start,ms:Date.now()-start,checks,parts,error:x.error,steps:x.steps,unknown:x.unknown,...result,calls:x.steps.length})
  return true
 }
 import {defaults,type Config} from './config.ts'

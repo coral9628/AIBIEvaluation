@@ -80,6 +80,15 @@
    <button @click="modal('gate')">评审依据 <ic n="ChevronRight" :size="14"></ic></button>
   </div>
  </template>
+ <section class="panel multiStats" v-if="s.page==='report'&&r?.multi?.length&&!r.trial">
+  <div class="statline" v-for="m in r.multi">
+   <b>{{m.label}} · {{m.sessions.total}} 组</b>
+   <span v-if="m.label==='逐轮校验'">会话通过率 <strong>{{m.sessions.rate==null?'—':m.sessions.rate+'%'}}</strong> {{m.sessions.pass}} / {{m.sessions.valid}} 有效</span>
+   <span>{{m.label==='逐轮校验'?'轮次':'末轮'}}通过率 <strong>{{m.rounds.rate==null?'—':m.rounds.rate+'%'}}</strong> {{m.rounds.pass}} / {{m.rounds.valid}} 有效</span>
+   <small>计划 {{m.rounds.total}} 轮 · 待复核 {{m.review}} 轮 · 异常 {{m.errors}} 组</small>
+  </div>
+  <small>有效样本只计通过、失败和权限风险。末轮结果仅代表追问，样本少时请结合覆盖范围判断。</small>
+ </section>
  <section class="panel listing">
   <div class="spread bar" v-if="s.page==='report'">
    <h3>用例明细</h3><div class="actions"><label class="search"><ic n="Search" :size="16"></ic><input placeholder="搜索问题或用例编号" v-model="s.query" @input="s.pageNum=1"></label>
@@ -102,14 +111,14 @@
    <table v-if="s.page==='report'" class="gridtable"><colgroup><col width="28%"><col width="13%"><col width="16%"><col width="17%"><col width="12%"><col width="11%"><col width="3%"></colgroup>
    <thead><tr><th>测试问题</th><th>测试身份</th><th>预期结果</th><th>实际回答</th><th>判定</th><th>版本变化</th><th></th></tr></thead>
    <tbody><tr v-for="x in slice" :key="x.key" @click="act(()=>detail(x))">
-   <td><b :title="x.c.q">{{x.c.q}}</b><small>{{x.c.code}}　{{x.c.group}} {{x.c.context?' · 多轮':''}}</small></td>
+   <td><b :title="x.c.q">{{x.c.q}}</b><small>{{x.c.code}}　{{x.c.group}} {{x.c.turns?' · 逐轮校验':x.c.context?' · 仅校验末轮':''}}</small></td>
    <td><div class="row"><span class="avatar mini" :class="x.c.role">{{who(x.c.role).avatar}}</span>{{who(x.c.role).name}}</div></td>
    <td><div class="clip" :title="x.c.gold">{{x.c.gold?.replaceAll('|',' · ')||'待确认'}}</div></td><td><div class="clip" :title="x.actual">{{x.actual||'—'}}</div></td>
    <td><span class="tag" :class="x.state"><ic :n="symbols[x.state]" :size="13"></ic>{{names[x.state]}}</span></td>
    <td><span class="diff" :class="diffType(x.diff)"><ic v-if="['新增回退','已修复'].includes(x.diff)" :n="x.diff==='已修复'?'ArrowUpRight':'ArrowDownRight'" :size="15"></ic>{{x.diff==='无变化'?'—':x.diff}}</span></td>
    <td><ic n="ChevronRight" :size="15"></ic></td></tr></tbody></table>
    <table v-else-if="s.page==='bank'" class="gridtable"><colgroup><col width="30%"><col width="13%"><col width="22%"><col width="13%"><col width="10%"><col width="12%"></colgroup><thead><tr><th>问题与编号</th><th>测试身份</th><th>预期结果</th><th>判定方式</th><th>状态</th><th>操作</th></tr></thead>
-    <tbody><tr v-for="c in slice" :key="key(c)" @click="edit(c)"><td><b>{{c.q}}</b><small>{{c.code}} · R{{c.rev}} · {{c.group}} {{c.link?' · 已关联':''}}</small></td><td>{{who(c.role).name}}</td><td><div class="clip">{{c.gold||'待确认'}}</div></td><td>{{c.mode}}</td><td><span class="tag" :class="c.approved?'green':'amber'">{{c.approved?'正式':'草稿'}}</span></td><td><button class="link" @click.stop="edit(c)">编辑</button>　<button class="link" @click.stop="showRun(c)">{{c.approved?'单测':'试跑'}}</button></td></tr></tbody>
+    <tbody><tr v-for="c in slice" :key="key(c)" @click="edit(c)"><td><b>{{c.q}}</b><small>{{c.code}} · R{{c.rev}} · {{c.group}} {{c.turns?' · 逐轮校验':c.context?' · 仅校验末轮':''}} {{c.link?' · 已关联':''}}</small></td><td>{{who(c.role).name}}</td><td><div class="clip">{{c.gold||'待确认'}}</div></td><td>{{c.mode}}</td><td><span class="tag" :class="c.approved?'green':'amber'">{{c.approved?'正式':'草稿'}}</span></td><td><button class="link" @click.stop="edit(c)">编辑</button>　<button class="link" @click.stop="showRun(c)">{{c.approved?'单测':'试跑'}}</button></td></tr></tbody>
    </table>
    <table v-else-if="s.page==='runs'" class="gridtable"><thead><tr><th>评测批次</th><th>创建时间</th><th>身份进度</th><th>样本通过率</th><th>新增回退</th><th>状态</th><th></th></tr></thead>
    <tbody><tr v-for="x in slice" @click="act(()=>go('report',x.id))"><td><b>{{x.label}}</b><small>#{{x.id.slice(0,7)}} · {{x.snapshot}}</small></td><td>{{fmt(x.at)}}</td><td>{{x.done}} / {{x.total}} 场景</td><td>{{x.rate==null?'—':x.rate+'%'}}<small v-if="x.questions<x.limit.min">样本不足</small></td><td>{{x.regression}}</td><td><span class="tag" :class="x.status==='已完成'?'pass':'blue'">{{x.status}}</span></td><td><button class="link">查看报告</button></td></tr></tbody>
@@ -192,17 +201,35 @@
    <div class="row"><span class="tag" :class="s.line.state">{{names[s.line.state]}}</span><span class="diff" :class="diffType(s.line.diff)">{{s.line.diff}}</span><small>{{s.line.c.code}} · R{{s.line.c.rev}} · {{who(s.line.c.role).name}}</small></div>
    <h2 class="question">{{s.line.c.q}}</h2>
    <div v-if="s.line.c.context" class="box">前置提问<br>{{s.line.c.context}}</div>
+   <small v-if="s.line.c.context&&s.line.c.forbid">各轮禁止返回 · {{s.line.c.forbid}}</small>
+   <small v-if="s.line.c.context&&s.line.c.proof">业务依据 · {{s.line.c.proof}}</small>
    <div class="hint" v-if="s.line.reason">{{s.line.reason}}</div>
+   <div v-if="s.line.c.context&&s.details.attempts.at(-1)?.checks">
+    <h3>{{s.line.c.turns?'逐轮校验':'仅校验末轮'}} · 最新执行</h3>
+    <div class="turnbox" v-for="(t,j) in s.details.attempts.at(-1).checks">
+     <div class="spread"><b>第 {{j+1}} 轮 · {{t.q}}</b><span class="tag" :class="t.status">{{names[t.status]}}</span></div>
+     <small>{{t.mode}} {{t.gold?' · 预期 '+t.gold:''}}</small>
+     <answer :parts="s.details.attempts.at(-1).steps[j]?.parts"></answer>
+     <small>{{t.auto}} {{t.reason}}</small>
+     <small v-if="j&&s.details.attempts.at(-1).checks.slice(0,j).some(c=>['fail','critical'].includes(c.status))">前序失败，本轮结果可能受影响</small>
+     <div v-if="!r.trial&&s.line.c.turns&&t.status==='review'">
+      <input v-model="s.turnNotes[j]" placeholder="填写本轮复核依据">
+      <button v-for="st in ['pass','fail']" class="btn" :disabled="!s.turnNotes[j]?.trim()||s.busy" @click="act(()=>review(st,j))">判为{{names[st]}}</button>
+     </div>
+    </div>
+   </div>
+   <template v-else>
    <h3>预期结果 <small>{{s.line.c.mode}}</small></h3>
    <div class="box">{{s.line.c.gold?.replaceAll('|',' · ')||'尚未核准'}}<small v-if="s.line.c.forbid">禁止返回 · {{s.line.c.forbid}}</small><small v-if="s.line.c.proof">{{s.line.c.proof}}</small></div>
    <h3>本轮回答 <small>{{r.target}} {{s.line.ms!=null?'· '+s.line.ms+' ms':''}}</small></h3>
    <answer :parts="s.details.attempts.at(-1)?.parts"></answer>
+   </template>
    <template v-if="s.line.old"><h3>基线回答 <small>{{base?.target}} · {{names[s.line.old.state]}}</small></h3><div class="box">{{s.line.old.actual||'无回答'}}</div></template>
-   <details v-for="(at,i) in s.details.attempts"><summary>第 {{i+1}} 次执行 · {{names[at.status]}} · {{at.calls}} 轮提问</summary><div v-for="t in at.steps"><p>{{t.q}}</p><answer :parts="t.parts"></answer></div><small>{{at.reason}}</small></details>
+   <details v-for="(at,i) in s.details.attempts"><summary>第 {{i+1}} 次执行 · {{names[at.status]}} · {{at.calls}} 轮提问</summary><div v-for="(t,j) in at.steps"><p>{{t.q}} · {{names[at.checks?.[j]?.status]}} {{at.checks?.[j]?.reason}}</p><answer :parts="t.parts"></answer></div><small>{{at.reason}}</small></details>
    <p v-if="s.line.c.mode==='组件参数'">这里检查组件名和参数。实际页面是否正确渲染仍需前端验收。</p>
    <div v-if="s.line.state==='error'&&s.role!==s.line.c.role" class="hint">请先在工作台右上角切换到 {{who(s.line.c.role).name}} 再重试</div>
    <div v-if="s.details.attempts.at(-1)?.status==='review'&&!r.trial||s.details.notes.length||s.details.reviews.length"><h3>复核与跟进</h3>
-    <div class="box" v-for="x in [...s.details.reviews,...s.details.notes]"><small>{{fmt(x.at)}} · {{names[x.status]||'跟进'}}</small>{{x.note}}</div>
+    <div class="box" v-for="x in [...s.details.reviews,...s.details.notes]"><small>{{fmt(x.at)}} · {{x.turn!=null?'第 '+(x.turn+1)+' 轮 · ':''}}{{names[x.status]||'跟进'}}</small>{{x.note}}</div>
    </div>
    <label>说明<textarea v-model="s.note" placeholder="填写复核依据或下一步跟进事项"></textarea></label>
    <button class="link" :disabled="!s.note.trim()||s.busy" @click="act(()=>review())">保存跟进备注</button>
@@ -212,7 +239,11 @@
     <label>用例编号<input :disabled="s.editing.locked" v-model="s.editing.code" placeholder="留空自动分配"></label>
     <label>业务分类<input v-model="s.editing.group" list="groups"><datalist id="groups"><option v-for="g in groups">{{g}}</option></datalist></label>
    </div>
-   <label>测试问题<textarea v-model="s.editing.q" placeholder="写入 Agent 需要回答的问题"></textarea></label>
+   <div v-if="s.agent==='bi'&&!s.editing.locked&&!s.editing.q&&s.editing.variants.length===1&&!s.editing.variants[0].rows.length&&!s.editing.variants[0].gold" class="hint">
+    <button v-if="s.editing.variants[0].role==='hq'" class="link" @click="example">填入三轮 GMV 示例</button>
+    <span v-else>用总部分析师身份新增用例，可填入三轮 GMV 示例。</span>
+   </div>
+   <label>测试问题（末轮）<textarea v-model="s.editing.q" @input="s.editing.variants.forEach(invalidate)" placeholder="写入 Agent 需要回答的问题"></textarea></label>
    <h3>选择测试身份（可多选）</h3>
    <div class="fields">
     <label class="choice" v-for="p in s.identityOptions||[]"><input type="checkbox" :checked="s.editing.variants.some(v=>v.role===p.id)" :disabled="s.editing.variants.some(v=>v.role===p.id&&v.rev)" @change="toggleIdentity(p.id,$event.target.checked)">{{p.name}} · 已登录</label>
@@ -223,18 +254,37 @@
    <div class="variant" v-for="(v,i) in s.editing.variants">
     <div class="row">
      <b>{{who(v.role)?.name||v.role}}</b>
-     <select v-model="v.mode"><option v-for="m in s.state.modes">{{m}}</option></select>
+     <select v-if="v.rows.length" v-model="v.each" @change="invalidate(v)">
+      <option :value="false">仅校验末轮</option><option :value="true">逐轮校验</option>
+     </select>
      <button class="icon" v-if="i>0&&!v.rev" @click="s.editing.variants.splice(i,1)"><ic n="Trash2"></ic></button>
     </div>
-    <label>预期结果<textarea v-model="v.gold" :placeholder="hints[v.mode]"></textarea></label><small>{{hints[v.mode]}}</small>
-    <details :open="!!v.context||!!v.forbid"><summary>前置问题、禁止内容与依据</summary>
-     <label>前置问题 <small>按顺序每行一个，只发送问题</small><textarea v-model="v.context"></textarea></label>
-     <label>禁止返回 <small>多个词用逗号分隔</small><input v-model="v.forbid"></label>
+    <div class="turnbox" v-for="(t,j) in v.rows">
+     <div class="spread"><b>第 {{j+1}} 轮 · 前置问题</b><button class="link" @click="v.rows.splice(j,1);invalidate(v)">移除</button></div>
+     <input v-model="t.q" maxlength="800" placeholder="例如 华东 11 月 GMV 是多少？" @input="invalidate(v)">
+     <template v-if="v.each">
+      <label>校验规则<select v-model="t.mode" @change="v.approved=false"><option v-for="m in s.state.modes">{{m}}</option></select></label>
+      <label>预期结果<textarea v-model="t.gold" @input="v.approved=false" :placeholder="hints[t.mode]"></textarea></label>
+      <small>{{hints[t.mode]}}</small>
+     </template>
+     <div v-if="v.answers"><answer :parts="v.answers[j].parts"></answer><button v-if="v.each" class="link" @click="fill(v,j)">采用第 {{j+1}} 轮候选</button></div>
+    </div>
+    <button class="link" :disabled="v.rows.length>=8" @click="invalidate(v);v.rows.push({q:'',mode:'精确匹配',gold:''});v.each=v.each||v.rows.length===1">＋ 添加前置问题</button>
+    <div class="turnbox">
+     <b>第 {{v.rows.length+1}} 轮 · {{s.editing.q||'请在上方填写末轮问题'}}</b>
+     <label>校验规则<select v-model="v.mode" @change="v.approved=false"><option v-for="m in s.state.modes">{{m}}</option></select></label>
+     <label>预期结果<textarea v-model="v.gold" @input="v.approved=false" :placeholder="hints[v.mode]"></textarea></label><small>{{hints[v.mode]}}</small>
+     <div v-if="v.answers"><answer :parts="v.answers.at(-1).parts"></answer><button class="link" @click="fill(v,v.rows.length)">采用末轮候选</button></div>
+    </div>
+    <button class="btn" :disabled="s.busy" @click="act(()=>capture(v))">获取全部候选答案</button>
+    <small>V1.2 · 使用此身份连续提问，仅填入空白预期。请核实候选及规则后核准。</small>
+    <details :open="!!v.forbid"><summary>禁止内容与依据</summary>
+     <label>禁止返回 <small>多个词用逗号分隔</small><input v-model="v.forbid" @input="v.approved=false"></label>
      <label>业务依据<input v-model="v.proof"></label>
     </details>
     <div v-if="v.link"><button class="link" @click="act(()=>showReference(v))">查看已关联会话</button><div v-if="v.role===s.role" v-for="t in s.refSteps"><small>{{t.q}}</small><answer :parts="t.parts"></answer></div></div>
     <button class="link" v-if="v.rev" @click="act(()=>revisions(v))">{{s.versionKey===key(v)?'收起修订':'查看修订'}} · R{{v.rev}}</button>
-    <div class="revision" v-if="v.rev&&s.versionKey===key(v)"><div v-for="rv in s.revisions"><b>R{{rv.rev}} · {{rv.approved?'正式':'草稿'}} · {{rv.mode}}</b><br>{{rv.q}}<small>{{rv.context?'前置问题 '+rv.context+' / ':''}}预期 {{rv.gold||'待确认'}} {{rv.forbid?' / 禁止 '+rv.forbid:''}}</small></div></div>
+    <div class="revision" v-if="v.rev&&s.versionKey===key(v)"><div v-for="rv in s.revisions"><b>R{{rv.rev}} · {{rv.approved?'正式':'草稿'}} · {{rv.mode}}</b><br>{{rv.q}}<small v-for="(t,j) in rv.turns">第 {{j+1}} 轮 · {{t.q}} · {{t.mode}} · {{t.gold}}</small><small>{{rv.context?'前置问题 '+rv.context+' / ':''}}预期 {{rv.gold||'待确认'}} {{rv.forbid?' / 禁止 '+rv.forbid:''}}</small></div></div>
     <div class="row opts"><label><input type="checkbox" v-model="v.approved">已核准，加入正式评测</label><label><input type="checkbox" v-model="v.risk">关键用例</label></div>
    </div>
    <small>未核准的题目保存为草稿，可先试跑再确认。编辑同编号的问题会同步到对应身份，历史报告保持原样。</small>
@@ -285,7 +335,7 @@
    <div class="hint"><ic n="FlaskConical"></ic>本地教学环境，所有业务、账号和 Agent 均为模拟。请用脱敏示例。</div>
    <h3>01　查看一次回退</h3><p>在首份问数报告中打开访客的权限风险。虽然末尾文字拒绝了访问，中途表格却包含金额。再查看“新增回退”，区分新增错误与遗留问题。</p>
    <h3>02　执行一次新版本</h3><p>新建 V1.2 全量评测，选择 V1.1 作基线。每个身份批量运行后，点击下一个身份卡，再点击“运行当前身份”。也可以先选单题，模拟登录过期或断流。</p>
-   <h3>03　复核与积累用例</h3><p>点开待复核项，填写理由并确认结论。在测试用例中下载 Excel 模板、导入、预览，再对草稿试跑。历史会话中可以保留多轮上下文。</p>
+   <h3>03　复核与积累用例</h3><p>点开待复核项，填写理由并确认结论。在测试用例中下载 Excel 模板、导入、预览，再对草稿试跑。在用例编辑中添加前置问题，选择逐轮校验，获取全部候选答案并逐轮核实。旧用例默认只校验末轮。</p>
    <h3>04　切换 Agent</h3><p>左上角切换血缘、看板助手，验证关系方向和组件参数。两个数据快照共用模拟值，切换快照会使版本不再直接可比。</p>
    <div class="box">产品经理练习 · 请记录第二轮回归实际操作、例外复核和维护所花的分钟数，与原手工流程比较。模拟回答只覆盖预置问题及少量关键词。</div>
   </template>
@@ -300,9 +350,9 @@
   <button v-if="s.modal==='import'" class="btn primary" :disabled="s.busy||!s.previews.length||s.previews.some(x=>x.error)" @click="act(commit)">确认导入</button>
   <template v-if="s.modal==='reference'"><button class="btn" :disabled="!s.linkKey||s.busy" @click="act(()=>link(true))">确认关联</button><button class="btn primary" :disabled="s.busy" @click="act(()=>link(false))">另存草稿</button></template>
   <template v-if="s.modal==='detail'">
-   <button class="btn primary" v-if="r.trial&&s.line.actual&&s.line.state==='review'" @click="edit(s.line.c,true)">用回答起草预期</button>
+   <button class="btn primary" v-if="r.trial&&!s.details.attempts.at(-1)?.unknown&&s.line.actual&&s.line.state==='review'" @click="act(()=>edit(s.line.c,true))">用回答起草预期</button>
    <button class="btn primary" v-else-if="s.line.state==='error'" :disabled="s.role!==s.line.c.role||s.busy" @click="act(()=>start(s.line.key))">重试该题</button>
-   <template v-else-if="s.details.attempts.at(-1)?.status==='review'&&!r.trial">
+   <template v-else-if="!s.line.c.turns&&s.details.attempts.at(-1)?.status==='review'&&!r.trial">
     <button class="btn" :disabled="!s.note.trim()||s.busy" @click="act(()=>review('fail'))">判为失败</button>
     <button class="btn primary" :disabled="!s.note.trim()||s.busy" @click="act(()=>review('pass'))">确认通过</button>
    </template>

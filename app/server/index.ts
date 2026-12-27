@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url'
 import {setTimeout as delay} from 'node:timers/promises'
 import {agents,people,person,agent,targets,initialCases,modes,clean,key,ensure,fingerprint,standard,tidy,splitLines,type Item} from './domain.ts'
 import {installAgents,examples,ask} from './agents.ts'
-import {plan,report,perform,type Batch} from './reports.ts'
+import {verdict,plan,report,perform,type Batch} from './reports.ts'
 import {sample,columns,parseFile} from './sheet.ts'
 import {defaults,validateConfig,registerConfigs,probe,type Config} from './config.ts'
 import {account,registerAccounts,profiles,type Account} from './accounts.ts'
@@ -96,9 +96,11 @@ export async function start(dir:string,port:number,pace=310){
    if(!token||!accounts.some(a=>a.id===item.role&&a.enabled)){result.push({error:'该身份未登录'});continue}
    const q=tidy(item.q)
    if(!q||q.length>800){result.push({error:'问题无效'});continue}
-   const x=await ask(base,cfg.id,token,'V1.2',splitLines(tidy(item.context)).slice(0,8),q,false,configs)
+   const ctx=splitLines(tidy(item.context))
+   if(ctx.length>8||ctx.some(t=>t.length>800)){result.push({error:'前置问题最多 8 轮，每轮最多 800 字'});continue}
+   const x=await ask(base,cfg.id,token,'V1.2',ctx,q,false,configs)
    const parts=x.steps.at(-1)?.parts||[]
-   result.push({error:x.error||(x.expired?'登录失效':x.unknown?'存在未知事件':''),suggest:standard(parts),parts})
+   result.push({error:x.error||(x.expired?'登录失效':x.unknown?'存在未知事件':''),suggest:standard(parts),parts,steps:x.steps.map(t=>({...t,suggest:standard(t.parts)}))})
   }
   return result
  })
@@ -152,6 +154,7 @@ export async function start(dir:string,port:number,pace=310){
     ensure(!parent||parent===c.q,'同一编号的各身份问题须一致，请修改编号')
     qs.set(group,c.q)
     const old=cases.find(x=>key(x)===k)
+    ensure(!bulk||!old?.turns,'该编号已配置逐轮标准，请在用例库编辑或更换编号')
     const status=!old?'新增':fingerprint(old)===fingerprint(c)?'跳过':'修订'
     if(!bulk&&old&&status==='修订')ensure(v.rev===old.rev,'编号已存在或用例已更新，请从列表编辑')
     c.rev=(old?.rev||0)+(status==='跳过'?0:1)
@@ -202,13 +205,14 @@ export async function start(dir:string,port:number,pace=310){
    ensure(c&&c.agent===h.agent&&c.role===h.role&&c.q===last.q,'仅可关联同 Agent、身份、问题的用例')
    if(c.context!==context){
     ensure(b.useContext,'请先确认是否替换前置问题')
+    ensure(!c.turns,'逐轮用例的前置问题不同，请另存草稿以保留原标准')
     c.context=context;c.rev++
    }
    c.link=link
    put('revisions',key(c)+'~'+c.rev,c);saveCases()
    return c
   }
-  const already=cases.find(c=>c.link===link&&!c.approved)
+  const already=cases.find(c=>c.link===link&&!c.approved&&c.context===context)
   if(already)return already
   const [mode,gold]=standard(last.parts)
   const c=clean({agent:h.agent,role:h.role,code:'H'+randomUUID().slice(0,8),q:last.q,context,group:'历史会话',mode,gold,proof:'历史回答仅作参考，请核准'})
@@ -250,7 +254,7 @@ export async function start(dir:string,port:number,pace=310){
   ensure(configs.some(c=>c.id===b.agent&&c.enabled),'Agent 已停用')
   const selected=cases.filter(c=>c.agent===b.agent&&b.keys?.includes(key(c)))
   ensure(selected.length===b.keys?.length&&selected.every(c=>b.revs?.[key(c)]===c.rev),'用例已变化，请刷新后重新建批')
-  const r=plan(b.agent,b.target,b.snapshot,selected,b.base?run(b.base):undefined,b.fault,!!b.trial)
+  const r=plan(b.agent,b.target,b.snapshot,structuredClone(selected),b.base?run(b.base):undefined,b.fault,!!b.trial)
   runs.unshift(r);save(r)
   return {id:r.id}
  })
@@ -277,6 +281,13 @@ export async function start(dir:string,port:number,pace=310){
   const note=tidy(b.note)
   ensure(l&&note&&note.length<=800,'请填写复核说明或跟进备注，最多 800 字')
   if(!b.status)l.notes.push({at:Date.now(),note})
+  else if(l.c.turns){
+   const attempt=l.attempts.at(-1),checks=attempt?.checks,t=checks?.[b.turn]
+   ensure(!r.trial&&attempt&&checks&&Number.isInteger(b.turn)&&t?.status==='review'&&['pass','fail'].includes(b.status),'仅允许复核待确认的轮次')
+   t.auto=t.reason;t.status=b.status;t.reason='人工复核 · '+note
+   Object.assign(attempt,verdict(checks))
+   l.reviews.push({at:Date.now(),note,status:b.status,turn:b.turn})
+  }
   else {
    ensure(!r.trial&&l.attempts.at(-1)?.status==='review'&&['pass','fail'].includes(b.status),'该项不能手动改判')
    l.reviews.push({at:Date.now(),note,status:b.status})

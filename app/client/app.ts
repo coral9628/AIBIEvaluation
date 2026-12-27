@@ -1,7 +1,7 @@
 import { createApp,ref,reactive,computed,h,onMounted } from 'vue'
 import {Activity,ArrowLeft,ArrowRight,ArrowUpRight,ArrowDownRight,Blocks,BookOpen,Bot,Check,CheckCheck,ChevronDown,ChevronLeft,ChevronRight,CircleAlert,CircleCheck,CircleHelp,CirclePlay,CircleX,ClipboardList,Clock3,Columns3,Database,Download,FileSpreadsheet,FileText,Filter,FlaskConical,GitCompareArrows,GitFork,History,Info,LayoutDashboard,Lightbulb,Link2,ListChecks,LockKeyhole,Menu,MessageSquare,MessagesSquare,PanelLeft,Pause,Pencil,Play,Plus,RefreshCcw,Search,ShieldAlert,ShieldCheck,Sparkles,Table2,Timer,Trash2,TriangleAlert,Upload,UserRound,Users,X,Zap,ChartNoAxesCombined,Minus,Layers,ArrowDownToLine} from 'lucide'
 const icons:any={Activity,ArrowLeft,ArrowRight,ArrowUpRight,ArrowDownRight,Blocks,BookOpen,Bot,Check,CheckCheck,ChevronDown,ChevronLeft,ChevronRight,CircleAlert,CircleCheck,CircleHelp,CirclePlay,CircleX,ClipboardList,Clock3,Columns3,Database,Download,FileSpreadsheet,FileText,Filter,FlaskConical,GitCompareArrows,GitFork,History,Info,LayoutDashboard,Lightbulb,Link2,ListChecks,LockKeyhole,Menu,MessageSquare,MessagesSquare,PanelLeft,Pause,Pencil,Play,Plus,RefreshCcw,Search,ShieldAlert,ShieldCheck,Sparkles,Table2,Timer,Trash2,TriangleAlert,Upload,UserRound,Users,X,Zap,ChartNoAxesCombined,Minus,Layers,ArrowDownToLine}
-const names:any={pass:'通过',fail:'失败',critical:'权限风险',error:'执行异常',review:'待复核',pending:'未运行'}
+const names:any={pass:'通过',fail:'失败',critical:'权限风险',error:'执行异常',review:'待复核',skip:'仅上下文',pending:'未运行'}
 const symbols:any={pass:'CircleCheck',fail:'CircleX',critical:'ShieldAlert',review:'Clock3',error:'TriangleAlert',pending:'Minus'}
 const hints:any={'精确匹配':'输入完整的固定文字，例如 追问口径','数值':'例如 125 万元，支持元与万元的归一化','拒绝访问':'输入约定的拒绝文案，例如 无权查看','文字与表格':'区域|月份|指标|金额，例如 华东|2026-11|GMV|125 万元','组件参数':'组件名|区域|月份，例如 销售趋势图|华东|2026-11','血缘关系':'上游→下游，例如 销售订单明细→销售汇总表','人工复核':'用自然语言描述判断依据，交给测试人员确认'}
 const nav=[['report','评测报告','LayoutDashboard'],['runs','运行记录','History'],['bank','测试用例','ClipboardList'],['history','历史会话','MessagesSquare']]
@@ -132,10 +132,10 @@ const app=createApp({
  const pages=computed(()=>Math.max(1,Math.ceil(rows.value.length/10)))
  const slice=computed(()=>rows.value.slice((Math.min(s.pageNum,pages.value)-1)*10,Math.min(s.pageNum,pages.value)*10))
  async function detail(x:any){
-  s.line=x;s.details=await api('line?id='+s.id+'&key='+encodeURIComponent(x.key));s.note='';modal('detail')
+  s.turnNotes={};s.line=x;s.details=await api('line?id='+s.id+'&key='+encodeURIComponent(x.key));s.note='';modal('detail')
  }
- async function review(status=''){
-  await api('review',{id:s.id,key:s.line.key,note:s.note,status})
+ async function review(status='',turn?:number){
+  await api('review',{id:s.id,key:s.line.key,note:turn===undefined?s.note:s.turnNotes[turn],status,turn})
   await load(s.id);await state();close();tell(status?'复核已记录，报告已更新':'已保存跟进记录')
  }
  async function refreshIdentityOptions(){
@@ -146,17 +146,60 @@ const app=createApp({
   await login(id,false);await refreshIdentityOptions()
   tell('已登录 · '+who(id).name)
  }
+ function example(){
+  const e=s.editing,v=e.variants[0]
+  e.group='多轮追问'
+  e.q='那10月份呢？'
+  v.rows=['华东 11 月 GMV 是多少？','那华南呢？'].map(q=>({q,mode:'文字与表格',gold:''}))
+  v.each=true
+  invalidate(v)
+ }
+ function prepare(v:any){
+  v.each=!!v.turns
+  v.rows=v.turns||v.context.split(/\r?\n/).map((q:string)=>q.trim()).filter(Boolean).map((q:string)=>({q,mode:'精确匹配',gold:''}))
+  return v
+ }
+ function invalidate(v:any){
+  v.approved=false
+  delete v.answers
+ }
+ function fill(v:any,i:number){
+  const row=i===v.rows.length?v:v.rows[i]
+  ;[row.mode,row.gold]=v.answers[i].suggest
+  v.approved=false
+ }
+ function applySteps(v:any,steps:any[]){
+  v.answers=steps
+  v.approved=false
+  steps.forEach((t,i)=>{
+   if((v.each||i===v.rows.length)&&!(i===v.rows.length?v:v.rows[i]).gold)fill(v,i)
+  })
+ }
+ async function capture(v:any){
+  const q=s.editing.q.trim(),ctx=v.rows.map((t:any)=>t.q.trim())
+  if(!q||ctx.some((t:string)=>!t||/[\r\n]/.test(t)))throw Error('请填完整每轮问题，每个前置问题限一行')
+  const [res]=await api('candidates',{agent:s.agent,items:[{q,role:v.role,context:ctx.join('\n')}]})
+  if(res.error)throw Error(res.error)
+  if(q!==s.editing.q.trim()||JSON.stringify(ctx)!==JSON.stringify(v.rows.map((t:any)=>t.q.trim())))throw Error('问题已变化，请重新采集')
+  applySteps(v,res.steps)
+  tell('已填入空白预期，已有标准保留。请逐轮核对后再核准')
+ }
  function toggleIdentity(id:string,checked:boolean){
   const e=s.editing
   if(checked&&!e.variants.some((v:any)=>v.role===id))
-   e.variants.push({role:id,mode:'精确匹配',gold:'',approved:false,context:e.variants[0]?.context||'',forbid:'',proof:'',risk:false})
+   e.variants.push(prepare({role:id,mode:'精确匹配',gold:'',approved:false,context:e.variants[0]?.rows.map((t:any)=>t.q).join('\n')||e.source?.context||'',forbid:'',proof:'',risk:false}))
   if(!checked)e.variants=e.variants.filter((v:any)=>v.role!==id||v.rev)
  }
  function edit(c?:any,approved=false){
-  const variants=c?.role==='unassigned'?[]:c?s.state.cases.filter((x:any)=>x.code===c.code):[{role:s.role,mode:'精确匹配',gold:'',approved:true,context:'',forbid:'',proof:'',risk:false}]
-  s.editing={code:c?.code||'',q:c?.q||'',group:c?.group||a.value.groups[0],locked:!!c,variants:clone(variants),focus:c?.role||s.role,assignFrom:c?.role==='unassigned'?key(c):''}
+  const variants=c?.role==='unassigned'?[]:c?s.state.cases.filter((x:any)=>x.code===c.code):[{role:s.role,mode:'精确匹配',gold:'',approved:false,context:'',forbid:'',proof:'',risk:false}]
+  s.editing={code:c?.code||'',q:c?.q||'',group:c?.group||a.value.groups[0],locked:!!c,source:c,variants:clone(variants).map(prepare),focus:c?.role||s.role,assignFrom:c?.role==='unassigned'?key(c):''}
   const v=s.editing.variants.find((x:any)=>x.role===c?.role)
-  if(v&&approved){v.approved=true;[v.mode,v.gold]=s.line.suggest}
+  if(v&&approved){
+   const at=s.details.attempts.at(-1)
+   if(c.rev!==v.rev||c.q!==s.editing.q)throw Error('用例已更新，请重新试跑')
+   if(at.checks&&!at.unknown)applySteps(v,at.steps.map((t:any,i:number)=>({...t,suggest:at.checks[i].suggest})))
+   else if(!at.unknown){v.approved=false;[v.mode,v.gold]=s.line.suggest}
+  }
   if(v&&s.editing.variants.length>1)s.editing.variants=[v,...s.editing.variants.filter((x:any)=>x!==v)]
   modal('edit')
   s.identityOptions=[];s.loginPick=''
@@ -172,7 +215,11 @@ const app=createApp({
   if(!e.q.trim())throw Error('请填写测试问题')
   if(!e.variants.length)throw Error('请至少选择一个测试身份')
   const id=e.code.trim()||'T'+crypto.randomUUID().slice(0,8)
-  const items=e.variants.map((v:any)=>({...v,code:id,agent:s.agent,q:e.q,group:e.group}))
+  const items=e.variants.map(({rows,each,answers,turns,...v}:any)=>{
+   if(rows.some((t:any)=>!t.q.trim()||/[\r\n]/.test(t.q)))throw Error('前置问题不能为空，请填写或移除')
+   const list=rows.map((t:any)=>({...t,q:t.q.trim()}))
+   return {...v,context:list.map((t:any)=>t.q).join('\n'),turns:each&&list.length?list:undefined,code:id,agent:s.agent,q:e.q,group:e.group}
+  })
   const j=await api('cases',{items,assignFrom:e.assignFrom})
   await go('bank');s.query=id;tell(j.n?'已保存 '+j.n+' 个身份场景':'内容未变化')
  }
@@ -273,7 +320,7 @@ const app=createApp({
   const el=document.createElement('a');el.href=url;el.download=a.value.name+'_'+m.target+'_'+m.id.slice(0,6)+'.csv';el.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
  }
  onMounted(()=>{void act(()=>init());window.addEventListener('keydown',e=>{if(e.key==='Escape')close()})})
- return {s,r,a,fmt,who,me,roles,valid,groups,currentRole,base,baselineOptions,act,close,modal,init,login,go,nav,selected,showRun,chooseBase,newRun,start,pause,tab,tabs,rows,slice,pages,detail,review,edit,addRole,saveCase,openHist,link,candidates,showReference,revisions,openImport,parse,preview,clearPreview,commit,download,key,hints,names,symbols,diffType,unique,openConfigs,selectConfig,addConfig,preset,saveConfig,testConfig,openAccounts,selectAccount,newAccount,saveAccount,loginForSelection,toggleIdentity,collectCandidates}
+ return {example,capture,fill,invalidate,s,r,a,fmt,who,me,roles,valid,groups,currentRole,base,baselineOptions,act,close,modal,init,login,go,nav,selected,showRun,chooseBase,newRun,start,pause,tab,tabs,rows,slice,pages,detail,review,edit,addRole,saveCase,openHist,link,candidates,showReference,revisions,openImport,parse,preview,clearPreview,commit,download,key,hints,names,symbols,diffType,unique,openConfigs,selectConfig,addConfig,preset,saveConfig,testConfig,openAccounts,selectAccount,newAccount,saveAccount,loginForSelection,toggleIdentity,collectCandidates}
  }
 })
 app.component('ic',{props:{n:String,size:{type:Number,default:17}},setup(p:any){return ()=>h('svg',{width:p.size,height:p.size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':1.8,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':true},(icons[p.n||'']||[]).map(([tag,attrs]:any)=>h(tag,attrs)))}})

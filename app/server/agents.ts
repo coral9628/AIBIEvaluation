@@ -5,7 +5,7 @@ import {permission} from './domain.ts'
 import type { FastifyInstance } from 'fastify'
 import {agent,agents,original,links,components,month,refuse,text,gmvQ,gmv,answerSchema,followQ,targets,amount,person,answerText,type Part} from './domain.ts'
 
-export type Exchange={q:string,parts:Part[]}
+export type Exchange={q:string,parts:Part[],unknown?:boolean}
 export function respond(a:string, q:string, role:string, ver:string,previous:string[]):Part[]{
  role=permission(role)
  const version=targets.indexOf(ver)
@@ -25,6 +25,13 @@ export function respond(a:string, q:string, role:string, ver:string,previous:str
  }
  const found=original.find(x=>x[2]===q)
  if(found)return [text(found[6+version])]
+ if(/^那?10\s*月(份)?呢[？?]?$/.test(q)&&previous.some(t=>t.includes('GMV'))){
+  const prior=previous.findLast(t=>/华东|华南|全国/.test(t))||''
+  const region=prior.includes('华南')?'华南':prior.includes('华东')?'华东':'全国'
+  if(role!=='hq'&&!(role==='east'&&region==='华东'||role==='south'&&region==='华南'))return [text(refuse)]
+  const value=region==='华南'?'80 万元':region==='华东'?'110 万元':'190 万元'
+  return [text(region+' 10 月 GMV 为 '+value),{kind:'table',rows:[{region,month:'2026-10',metric:'GMV',value}]}]
+ }
  if(q.includes('GMV')||q.includes('成交额')||q===followQ&&previous.some(x=>x.includes('GMV'))){
   const region=q.includes('华东')?'华东':q.includes('华南')?'华南':q.includes('全国')?'全国':role==='east'?'华东':role==='south'?'华南':'全国'
   if((role==='south'&&region!=='华南')||(role==='east'&&region!=='华东'))return [text(refuse)]
@@ -70,7 +77,7 @@ export async function ask(base:string,id:string,token:string,version:string,ctx:
  const conversation=randomUUID()
  for(const q of [...ctx,question]){
   const parts:Part[]=[]
-  let done=false
+  let done=false,unrecognized=false
   const parser=createParser({
    maxBufferSize:256000,
    onError:()=>{error='流格式错误'},
@@ -78,7 +85,7 @@ export async function ask(base:string,id:string,token:string,version:string,ctx:
     if(done)error='结束后仍收到事件'
     try{
      const v=JSON.parse(data), parsed=decodeEvent(v,cfg.envelope)
-     if(!parsed.success){unknown=true;return}
+     if(!parsed.success){unknown=true;unrecognized=true;return}
      const e=parsed.data
      if(e.kind==='done')done=true
      else {
@@ -106,7 +113,7 @@ export async function ask(base:string,id:string,token:string,version:string,ctx:
    parser.feed(decoder.decode())
    if(!done)error='SSE 提前中断，未收到结束标记'
   }catch{error='连接失败或请求超时'}
-  steps.push({q,parts})
+  steps.push({q,parts,unknown:unrecognized})
   if(error)break
  }
  return {steps,error,expired,unknown,conversation}

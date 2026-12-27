@@ -104,3 +104,62 @@ test('完整 HTTP 流程、恢复和历史快照',async t=>{
  assert.deepEqual((await get(cut)).main,retry.main)
  assert.equal((await api('revisions?key='+encodeURIComponent(key(prior)))).length,2)
 })
+
+test('逐轮标准按顺序绑定，拒绝缺失和错位的正式预期',()=>{
+ const c={...initialCases()[0],context:'库存是多少？'}
+ const turn={q:c.context,mode:'数值',gold:'5'}
+ assert.throws(()=>clean({...c,turns:[]}))
+ assert.throws(()=>clean({...c,turns:[{...turn,q:'不同问题'}]}))
+ assert.throws(()=>clean({...c,turns:[{...turn,gold:''}]}))
+ assert.deepEqual(clean({...c,turns:[turn]}).turns,[turn])
+})
+
+test('三轮采集、隔离、前序回退、两种口径、复核及断流',async t=>{
+ const folder=mkdtempSync(join(tmpdir(),'multi-'))
+ const svc=await start(folder,0,0)
+ t.after(async()=>{await svc.close();rmSync(folder,{recursive:true,force:true})})
+ let token=''
+ async function api(path:string,body?:any){
+  const res=await fetch(svc.base+'/api/'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)})
+  const data:any=await res.json()
+  assert.ok(res.ok,JSON.stringify(data).slice(0,160))
+  return data
+ }
+ const role='hq',agent='bi',context='华东 11 月 GMV 是多少？\n那华南呢？',q='那10月份呢？'
+ token=(await api('login',{id:role})).token
+ const [a]=await api('candidates',{agent,items:[{q,context,role}]})
+ assert.deepEqual(a.steps.map((x:any)=>x.suggest[1]),['华东|2026-11|GMV|125 万元','华南|2026-11|GMV|75 万元','华南|2026-10|GMV|80 万元'])
+ const turns=a.steps.slice(0,2).map((x:any)=>({q:x.q,mode:x.suggest[0],gold:x.suggest[1]}))
+ const c={agent,q,role,context,mode:a.suggest[0],gold:a.suggest[1],approved:true}
+ const items=[{...c,code:'M01',turns},{...c,code:'M02'},{...c,code:'M03',turns:[{...turns[0],mode:'人工复核'},turns[1]]}]
+ await api('cases',{items})
+ async function run(target:string,rows:any[],fault=''){
+  const keys=rows.map(key)
+  const {id}=await api('run',{agent,target,keys,fault,snapshot:'2026-11-A',revs:Object.fromEntries(keys.map(k=>[k,1]))})
+  await api('start',{id,role})
+  for(let i=0;i<150;i++){
+   const r=await api('report?id='+id)
+   if(!r.summary.active)return r
+   await delay(20)
+  }
+  throw Error('运行超时')
+ }
+ const old=await run('V1.0',items.slice(0,2))
+ const [each,last]=old.summary.multi
+ assert.equal(each.sessions.rate,0)
+ assert.equal(each.rounds.rate,66.7)
+ assert.equal(last.rounds.rate,100)
+ const attempt=async(i:number)=>(await api('line?id='+old.summary.id+'&key='+key(items[i]))).attempts[0]
+ const one=await attempt(0)
+ assert.deepEqual(one.checks.map((t:any)=>t.status),['pass','fail','pass'])
+ assert.notEqual(one.id,(await attempt(1)).id)
+ const newer=await run('V1.2',items)
+ assert.equal(newer.summary.review,1)
+ const id=newer.summary.id
+ await api('review',{id,key:key(items[2]),turn:0,note:'核对数据',status:'pass'})
+ assert.equal((await api('report?id='+id)).summary.multi[0].rounds.pass,6)
+ const cut=await run('V1.2',[items[0]],'cut')
+ assert.equal(cut.summary.errors,1)
+ assert.equal(cut.summary.multi[0].sessions.rate,null)
+ assert.equal(cut.summary.multi[0].rounds.valid,2)
+})
