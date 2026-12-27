@@ -136,6 +136,20 @@ const app=createApp({
   await api('review',{id:s.id,key:s.line.key,note:s.note,status})
   await load(s.id);await state();close();tell(status?'复核已记录，报告已更新':'已保存跟进记录')
  }
+ async function refreshIdentityOptions(){
+  s.identityOptions=await api('identity-options')
+ }
+ async function loginForSelection(id:string){
+  if(!id)return
+  await login(id,false);await refreshIdentityOptions()
+  tell('已登录 · '+who(id).name)
+ }
+ function toggleIdentity(id:string,checked:boolean){
+  const e=s.editing
+  if(checked&&!e.variants.some((v:any)=>v.role===id))
+   e.variants.push({role:id,mode:'精确匹配',gold:'',approved:false,context:e.variants[0]?.context||'',forbid:'',proof:'',risk:false})
+  if(!checked)e.variants=e.variants.filter((v:any)=>v.role!==id||v.rev)
+ }
  function edit(c?:any,approved=false){
   const variants=c?s.state.cases.filter((x:any)=>x.code===c.code):[{role:s.role,mode:'精确匹配',gold:'',approved:true,context:'',forbid:'',proof:'',risk:false}]
   s.editing={code:c?.code||'',q:c?.q||'',group:c?.group||a.value.groups[0],locked:!!c,variants:clone(variants),focus:c?.role||s.role}
@@ -143,6 +157,8 @@ const app=createApp({
   if(v&&approved){v.approved=true;[v.mode,v.gold]=s.line.suggest}
   if(v&&s.editing.variants.length>1)s.editing.variants=[v,...s.editing.variants.filter((x:any)=>x!==v)]
   modal('edit')
+  s.identityOptions=[];s.loginPick=''
+  void refreshIdentityOptions().catch((e:any)=>{s.err=e.message})
  }
  function addRole(){
   const e=s.editing
@@ -152,6 +168,7 @@ const app=createApp({
  async function saveCase(){
   const e=s.editing
   if(!e.q.trim())throw Error('请填写测试问题')
+  if(!e.variants.length)throw Error('请至少选择一个测试身份')
   const id=e.code.trim()||'T'+crypto.randomUUID().slice(0,8)
   const items=e.variants.map((v:any)=>({...v,code:id,agent:s.agent,q:e.q,group:e.group}))
   const j=await api('cases',{items})
@@ -236,7 +253,7 @@ const app=createApp({
   const el=document.createElement('a');el.href=url;el.download=a.value.name+'_'+m.target+'_'+m.id.slice(0,6)+'.csv';el.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
  }
  onMounted(()=>{void act(()=>init());window.addEventListener('keydown',e=>{if(e.key==='Escape')close()})})
- return {s,r,a,fmt,who,me,roles,valid,groups,currentRole,base,baselineOptions,act,close,modal,init,login,go,nav,selected,showRun,chooseBase,newRun,start,pause,tab,tabs,rows,slice,pages,detail,review,edit,addRole,saveCase,openHist,link,candidates,showReference,revisions,openImport,parse,preview,clearPreview,commit,download,key,hints,names,symbols,diffType,unique,openConfigs,selectConfig,addConfig,preset,saveConfig,testConfig,openAccounts,selectAccount,newAccount,saveAccount}
+ return {s,r,a,fmt,who,me,roles,valid,groups,currentRole,base,baselineOptions,act,close,modal,init,login,go,nav,selected,showRun,chooseBase,newRun,start,pause,tab,tabs,rows,slice,pages,detail,review,edit,addRole,saveCase,openHist,link,candidates,showReference,revisions,openImport,parse,preview,clearPreview,commit,download,key,hints,names,symbols,diffType,unique,openConfigs,selectConfig,addConfig,preset,saveConfig,testConfig,openAccounts,selectAccount,newAccount,saveAccount,loginForSelection,toggleIdentity}
  }
 })
 app.component('ic',{props:{n:String,size:{type:Number,default:17}},setup(p:any){return ()=>h('svg',{width:p.size,height:p.size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':1.8,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':true},(icons[p.n||'']||[]).map(([tag,attrs]:any)=>h(tag,attrs)))}})

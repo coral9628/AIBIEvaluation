@@ -213,10 +213,16 @@
     <label>业务分类<input v-model="s.editing.group" list="groups"><datalist id="groups"><option v-for="g in groups">{{g}}</option></datalist></label>
    </div>
    <label>测试问题<textarea v-model="s.editing.q" placeholder="写入 Agent 需要回答的问题"></textarea></label>
-   <div class="spread"><h3>按身份设置预期</h3><button class="link" v-if="s.editing.variants.length<roles.length" @click="addRole"><ic n="Plus"></ic>添加测试身份</button></div>
+   <h3>选择测试身份（可多选）</h3>
+   <div class="fields">
+    <label class="choice" v-for="p in s.identityOptions||[]"><input type="checkbox" :checked="s.editing.variants.some(v=>v.role===p.id)" :disabled="s.editing.variants.some(v=>v.role===p.id&&v.rev)" @change="toggleIdentity(p.id,$event.target.checked)">{{p.name}} · 已登录</label>
+   </div>
+   <small>仅展示已配置且已登录的账号。已有用例的身份保留在下方。</small>
+   <div class="row"><select v-model="s.loginPick"><option value="">选择账号登录</option><option v-for="p in roles" :value="p.id">{{p.name}}</option></select><button class="btn" :disabled="!s.loginPick||s.busy" @click="act(()=>loginForSelection(s.loginPick))">登录并刷新</button></div>
+   <h3>按身份设置预期</h3>
    <div class="variant" v-for="(v,i) in s.editing.variants">
     <div class="row">
-     <select v-model="v.role" :disabled="!!v.rev"><option v-for="p in roles" :value="p.id" :disabled="s.editing.variants.some(t=>t!==v&&t.role===p.id)">{{p.name}}</option></select>
+     <b>{{who(v.role)?.name||v.role}}</b>
      <select v-model="v.mode"><option v-for="m in s.state.modes">{{m}}</option></select>
      <button class="icon" v-if="i>0&&!v.rev" @click="s.editing.variants.splice(i,1)"><ic n="Trash2"></ic></button>
     </div>

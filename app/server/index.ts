@@ -57,6 +57,7 @@ export async function start(dir:string,port:number,pace=310){
   return {id,token}
  })
  app.get('/api/accounts',async()=>({accounts,profiles:profiles.map(id=>({id,name:person(id).name,scope:person(id).scope}))}))
+ app.get('/api/identity-options',async()=>accounts.filter(a=>a.enabled&&[...tokens.values()].includes(a.id)).map(a=>({id:a.id,name:a.name,scope:a.scope})))
  app.post('/api/accounts',async req=>{
   const a=account(req.body),i=accounts.findIndex(x=>x.id===a.id)
   if(profiles.includes(a.id as typeof profiles[number]))ensure(a.profile===a.id,'内置账号权限模板不可修改')
