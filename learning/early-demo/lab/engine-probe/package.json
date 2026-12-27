@@ -1,0 +1,6 @@
+{
+  "name": "bi-probe",
+  "private": true,
+  "type":"module",
+  "dependencies":{"promptfoo":"0.128.0"}
+}

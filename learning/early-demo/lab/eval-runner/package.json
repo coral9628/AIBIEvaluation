@@ -1,0 +1,22 @@
+{
+  "name": "bi-eval-contract-check",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "engines": {
+    "node": ">=24.15.0 <25"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test checks.test.ts",
+    "demo": "node demo.ts"
+  },
+  "dependencies": {
+    "eventsource-parser": "4.1.4",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "5.9.3"
+  }
+}

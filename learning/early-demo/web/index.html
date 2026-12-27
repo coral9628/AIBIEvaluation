@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>衡准 BI · 智能问数评测</title><link rel="stylesheet" href="style.css"><link rel="icon" href="data:,"></head>
+<body>
+<div id="app" v-cloak>
+<aside>
+ <div class="brand"><svg viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="#5777ff"/><path d="M8 24V14L14 10V24Z M16 27V12L22 8V23Z" fill="#fff"/><path d="M24 22V13L30 9V18Z" fill="#6ff0d8"/></svg>衡准 BI</div>
+ <div class="navtitle">智能问数评测</div>
+ <nav><button v-for="(label,i) in pages" @click="go(i)" :class="{active:page===i}"><ico :n="['home','bank','flag','time'][i]"></ico>{{label}}<b v-if="i===2&&fail">{{fail}}</b></button></nav>
+ <div class="asidebottom">
+ <button class="guide" @click="show('学习指南')"><ico n="book"></ico>PM 学习指南<ico n="right"></ico></button>
+ <div class="person"><b>PM</b><div>产品经理<small>本地工作空间</small></div></div>
+ </div>
+</aside>
+<main>
+ <header><div><span>制造业问数</span><ico n="right"></ico>{{pages[page]}}</div><button @click="show('数据说明')"><i></i>模拟回放 · 本地版</button></header>
+ <section>
+ <div v-if="error&&!modal" class="notice">{{error}} <button @click="load">重新连接</button></div>
+ <template v-if="meta.id">
+ <div class="top">
+ <div><h1>{{pages[page]}}</h1>
+ <p v-if="page===0||page===2"><strong>{{names[meta.a]}} {{desc[meta.a]}}</strong>　→　<strong>{{names[meta.b]}} {{desc[meta.b]}}</strong>　 ·　{{meta.scope==='全部'?'全部场景':meta.scope}}　 ·　{{time(meta.id)}}</p>
+ <p v-else>{{page===1?'制造业问数 · '+groups.length+' 个场景，'+state.cases.length+' 道用例':'共 '+state.history.length+' 次运行，点击记录查看报告'}}</p></div>
+ <div class="actions"><button v-if="page===0||page===2" class="btn" @click="exportCsv"><ico n="download"></ico>导出报告</button>
+ <button v-if="page===1" class="btn" @click="openRun">新建评测</button>
+ <button class="btn primary" @click="page===1?newCase():openRun()"><ico n="plus"></ico>{{page===1?'新增用例':'新建评测'}}</button></div>
+ </div>
+ <template v-if="page===0">
+ <div class="stats">
+ <article><div>本轮样本通过率<ico n="bars"></ico></div><strong v-if="sample.count<policy.minQuestions">{{score(rows,'b')}} / {{rows.length}} <em>· {{rate(rows,'b')}}%</em></strong><strong v-else>{{rate(rows,'b')}}<em>%</em></strong><small>基线 {{rate(rows,'a')}}%　<b :class="delta>=0?'good':'bad'">{{delta>0?'+':''}}{{delta}} pp</b></small></article>
+ <article><div>通过用例<ico n="check"></ico></div><strong>{{score(rows,'b')}} <em>/ {{rows.length}}</em></strong><small>不同问题 {{sample.count}} 道 · 达标 {{sample.covered}}/{{policy.groups.length}} 类</small></article>
+ <article><div>已修复<ico n="trend"></ico></div><strong>{{counts[1]}}</strong><small>基线失败，候选通过</small></article>
+ <article><div>新增回退<ico n="down"></ico></div><strong>{{counts[2]}}</strong><small>基线通过，候选失败</small></article>
+ </div>
+ <div class="notice" :class="{pass:decision[0]==='进入人工复核'}"><ico :n="decision[0]==='进入人工复核'?'check':'warn'"></ico><b>{{decision[0]}}</b><span>{{decision[1]}}</span><button @click="show('判分规则')">查看规则 <ico n="right"></ico></button></div>
+ <div class="charts">
+ <article><div class="heading"><h2>场景通过率</h2><div class="legend"><i></i>{{names[meta.a]}}<i></i>{{names[meta.b]}}</div></div>
+ <div class="plot">
+ <div class="gridline" v-for="n in [0,25,50,75,100]" :style="{bottom:n+'%'}"><span>{{n}}%</span></div>
+ <button v-for="s in chart" @click="pick(s.g)" :title="s.g+' · 基线 '+score(s.list,'a')+'/'+s.list.length+' → 候选 '+score(s.list,'b')+'/'+s.list.length+' · 去重后 '+s.count+' 题'">
+ <i v-for="v in ['a','b']" :style="{height:rate(s.list,v)+'%'}"></i><label>{{s.g}}<small>{{score(s.list,'b')}}/{{s.list.length}}</small></label>
+ </button></div></article>
+ <article><div class="heading"><h2>用例变化分布</h2></div>
+ <div class="distribution"><div class="ring" :style="{background:ring}"><div><strong>{{rows.length}}</strong>评测用例</div></div>
+ <div class="keys"><button v-for="(name,i) in changes" @click="pick('全部',name)"><i :style="{background:colors[i]}"></i>{{name}}<b>{{counts[i]}}</b></button></div></div>
+ </article></div>
+ </template>
+ <article class="results" id="results" v-if="page!==3">
+ <div class="toolbar"><h2>{{['评测明细','全部用例','候选版失败'][page]}} <small>{{filtered.length}}</small></h2>
+ <div class="filters"><label><ico n="search"></ico><input placeholder="搜索问题或编号" v-model="search"></label>
+ <select v-model="group" aria-label="场景"><option value="全部">全部场景</option><option v-for="g in groups">{{g}}</option></select>
+ <select v-if="page!==1" v-model="change" aria-label="变化"><option value="全部">全部变化</option><option v-for="c in changes.slice(page===2?2:0)">{{c}}</option></select></div></div>
+ <div class="scroll"><table><thead><tr><th>问题</th><th>业务场景</th><th>标准答案</th><template v-if="page!==1"><th>{{names[meta.a]}}</th><th>{{names[meta.b]}}</th><th>结果变化</th><th v-if="page===2">进度</th></template><th></th></tr></thead>
+ <tbody><tr v-for="x in filtered" @click="detail(x)" tabindex="0" @keydown.enter="detail(x)">
+ <td><small>{{x.key}} <b v-if="x.risk==='1'" class="key">关键</b></small>{{x.question}}</td><td>{{x.group}}</td><td>{{x.gold}}</td>
+ <template v-if="page!==1"><td v-for="s in ['a','b']" :class="{bad:x[s+'Pass']==='false'}">{{x[s]}}</td><td><span :class="'tag t'+x.type">{{changes[x.type]}}</span></td><td v-if="page===2">{{x.status||'待分析'}}</td></template>
+ <td><ico n="right"></ico></td></tr></tbody></table></div>
+ <div v-if="!filtered.length" class="empty">{{!current.length?'当前报告没有失败用例':'未找到匹配用例'}} <button @click="reset">清空筛选</button></div>
+ </article>
+ <article v-else class="results scroll"><table><thead><tr><th>运行时间</th><th>基线版本</th><th>候选版本</th><th>范围</th><th></th></tr></thead>
+ <tbody><tr v-for="h in state.history" @click="history(h.id)" tabindex="0" @keydown.enter="history(h.id)"><td>{{time(h.id)}}</td><td>{{names[h.a]}} · {{desc[h.a]}}</td><td>{{names[h.b]}} · {{desc[h.b]}}</td><td>{{h.scope}}</td><td>查看报告 ›</td></tr></tbody></table></article>
+ </template>
+ </section>
+</main>
+<div class="shade" v-if="modal" @click.self="close">
+ <div class="dialog" role="dialog" aria-modal="true" :aria-label="modal">
+ <div class="heading"><h2>{{modal}}</h2><button @click="close" aria-label="关闭"><ico n="close"></ico></button></div>
+ <div class="body">
+ <form v-if="modal==='新建评测'" @submit.prevent="run">
+ <p>回放同一批制造业问题，对比两个版本的预设回答。</p>
+ <label v-for="s in ['a','b']">{{s==='a'?'基线版本':'候选版本'}}<select v-model="task[s]"><option v-for="(v,k) in names" :value="k">{{v}} · {{desc[k]}}</option></select></label>
+ <label>评测范围<select v-model="task.scope"><option value="全部">全部场景</option><optgroup label="按场景"><option v-for="g in groups">{{g}}</option></optgroup><optgroup label="单题试跑"><option v-for="x in state.cases" :value="'单题 · '+x.key">{{x.key}} · {{x.question.slice(0,18)}}</option></optgroup></select></label>
+ <p v-if="task.scope.startsWith('单题')">{{selectedCases[0]?.question}}</p>
+ <p v-if="task.a===task.b" class="bad">请选择两个不同的版本</p>
+ <div class="tip">PM 练习 · 先写下你预计修复的错误，再检查有无意外回退。局部评测只用于诊断。</div>
+ <button class="btn primary" :disabled="busy||task.a===task.b||!selectedCases.length">开始评测 · {{selectedCases.length}} 题</button></form>
+ <form v-if="modal==='新增用例'" @submit.prevent="saveCase">
+ <label>场景<select v-model="form.group"><option v-for="g in groups">{{g}}</option></select></label>
+ <label v-for="(text,k) in {question:'问题（含必要上下文）',gold:'标准答案',proof:'业务依据与计算过程',A:'V1.0 回放答案',B:'V1.1 回放答案',C:'V1.2 回放答案'}">{{text}}<input required maxlength="500" v-model.trim="form[k]"></label>
+ <label><input type="checkbox" true-value="1" false-value="0" v-model="form.risk"> 关键题，答错阻断发布</label>
+ <div class="tip">PM 练习 · 先独立核对标准，再填写各版结果。数字要统一单位，动作标签按文字精确比较。</div>
+ <button class="btn primary" :disabled="busy">保存到评测集</button></form>
+ <template v-if="modal==='用例详情'">
+ <small>{{selected.key}}　{{selected.group}}　{{selected.risk==='1'?'关键题':'普通题'}}</small>
+ <h3>{{selected.question}}</h3>
+ <div class="tip">标准答案　<b>{{selected.gold}}</b><br>{{selected.proof}}</div>
+ <details v-if="['Q001','Q002','Q003'].includes(selected.key)"><summary>查看原始订单 · 周五 17 时截止</summary>
+ <p>A 分批发完 100 台，B 发了 99/100 台，C 刚好到点发完 20 台，D 未发 30 台，E 的 50 台已提前取消，F 的 10 台未发且改期至下周。六条订单行的首次交期相同。</p></details>
+ <div class="answer" v-for="s in page===1?['A','B','C']:['a','b']"><strong>{{names[meta[s]||s]}}</strong><span>{{selected[s]}}</span><b v-if="page!==1" :class="selected[s+'Pass']==='true'?'good':'bad'">{{selected[s+'Pass']==='true'?'通过':'失败'}}</b></div>
+ <form v-if="selected.type>=2" @submit.prevent="saveNote">
+ <label>跟进状态<select v-model="review.status"><option>待分析</option><option>处理中</option><option>待复测</option></select></label>
+ <label>原因假设与验证方法<textarea required maxlength="500" v-model.trim="review.note" placeholder="例如，追问时丢失了区域条件。检查两轮查询计划中的区域筛选。"></textarea></label>
+ <button class="btn primary" :disabled="busy">保存跟进</button></form>
+ <p>PM 练习 · 答案相同也可能用错查询条件。你需要哪些证据才能确认模型理解了业务？</p>
+ </template>
+ <template v-if="modal==='判分规则'">
+ <h3>本轮样本与覆盖</h3>
+ <p>已测 {{sample.count}} 道不同问题，演示门槛为 {{policy.minQuestions}} 道。按规范化问题文本去重，同一道题反复执行只计一次覆盖。各场景图下方显示候选通过数 / 执行数。</p>
+ <div class="answer" v-for="g in policy.groups"><span>{{g}}</span><span>{{chart.find(x=>x.g===g)?.count||0}} 题</span><b :class="sample.short.includes(g)?'bad':'good'">{{sample.short.includes(g)?'未满 '+policy.perGroup+' 题':'已达标'}}</b></div>
+ <h3>全量评审条件</h3><p>六类各至少 {{policy.perGroup}} 题、无重复疑点，且通过率 ≥ 90%、关键失败和新增回退均为 0，方可进入人工复核。这是当前题集的试点规则，不能据此估算线上准确率。</p>
+ <h3>怎么判分</h3><p>每条用例等权。数字精确比较，百分号必须一致，文本去掉首尾空格后精确匹配。pp 表示百分点。</p><div class="tip">PM 练习 · 分别运行 Q001 和全部场景。即使两次都是 100%，能支持的结论有什么不同？</div></template>
+ <template v-if="modal==='数据说明'"><p>这是虚构工业泵企业的教学数据。三版答案已写入本地题库，Java 进行判分并保存运行快照。V1.2 预设为修订示例，未接入模型或公司接口。</p><h3>交付案例</h3><p>首次交期下订单行 A 至 F 分别为 100、100、20、30、50、10 台。A 和 C 准时交齐，B 只交了 99 台，D 未交，E 取消，F 改期。首次交期达标 2/5，按最新交期为 2/4。</p></template>
+ <template v-if="modal==='学习指南'"><h3>01　先确定什么叫答对</h3><p>去评测集查看 Q001 和 Q002。只改了“首次”和“最新”，交付率为什么差 10 个百分点？谁有权确认这个口径？</p>
+ <h3>02　判断是否可以上线</h3><p>用 V1.0 对比 V1.1，点击图例中的“新增回退”，找到失去上下文的题目，写下受影响角色和验证方法。</p>
+ <h3>03　复测并给出建议</h3><p>新建 V1.1 → V1.2 全量评测，在历史中核对原题。修订答案提前写好，接下来还需要独立盲测。</p>
+ <h3>04　练习设计反例</h3><p>增加一题包含改期或部分交付的关键样本。给三版填入模拟回答，再运行，观察发布建议。</p>
+ <button class="btn primary" @click="go(1)">打开评测集</button></template>
+ <p class="bad" v-if="error">{{error}}</p>
+ </div></div>
+</div>
+<div class="toast" v-if="toast">{{toast}}</div>
+</div><script src="vue.js"></script><script src="app.js"></script></body></html>
+
