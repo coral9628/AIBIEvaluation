@@ -254,11 +254,20 @@
    <label class="upload"><ic n="FileSpreadsheet" :size="26"></ic><b>{{s.uploaded||'点击上传 .xlsx 文件'}}</b><small>首个工作表 · 首行列名 · 最多 500 行 · 3 MB 以内</small><input type="file" accept=".xlsx" hidden @change="act(()=>parse($event.target.files[0]))"></label>
    <template v-if="s.map">
    <div class="spread"><h3>② 确认字段映射</h3><small>{{s.map.saved?'已复用上次映射':'已根据列名推荐'}} · {{s.map.rows.length}} 行</small></div>
-   <div class="fields mapping"><label v-for="(col,i) in s.state.columns">{{col}}<select v-model="s.map.mapping[i]" @change="clearPreview"><option :value="-1">未映射</option><option v-for="(h,j) in s.map.headers" :value="j">{{h||'空列'}}</option></select></label>
+   <div class="fields">
+    <label><span><i class="required">*</i> 问题</span><select v-model="s.map.mapping[1]" @change="clearPreview"><option :value="-1">未映射</option><option v-for="(h,j) in s.map.headers" :value="j">{{h||'空列'}}</option></select></label>
+    <label><span><i class="required">*</i> 预期结果</span><select v-model="s.map.mapping[2]" @change="clearPreview"><option :value="-1">未映射</option><option v-for="(h,j) in s.map.headers" :value="j">{{h||'空列'}}</option></select></label>
+   </div>
+   <small>问题必填。预期结果可留空导入草稿，核准为正式标准前需补齐。</small>
+   <details class="more-mapping">
+    <summary>更多选项</summary>
+    <div class="fields mapping">
+     <label v-for="i in [0,3,4,5,6,7,8,9]" :key="i">{{s.state.columns[i]}}<select v-model="s.map.mapping[i]" @change="clearPreview"><option :value="-1">未映射</option><option v-for="(h,j) in s.map.headers" :value="j">{{h||'空列'}}</option></select></label>
     </div>
     <h3>缺省测试身份（可多选）</h3>
     <div class="fields"><label class="choice" v-for="p in s.identityOptions||[]"><input type="checkbox" :value="p.id" v-model="s.importRoles" @change="clearPreview">{{p.name}}</label></div>
     <small>Excel 已填写身份的行使用原身份。未填写的行按所选身份展开；不选择时保存为待分配草稿。</small>
+   </details>
    <small>预期为空时存为草稿。缺少规则时，纯数字和百分比按数值判断，其他内容待人工复核。</small>
    <button class="btn" @click="act(preview)" :disabled="s.busy">预览导入</button>
    <template v-if="s.previews.length">

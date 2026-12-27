@@ -217,3 +217,7 @@ body:has(.dialog){overflow:hidden}
  .fields .choice{font-size:12px!important;padding:7px!important;gap:5px!important}.choice small{white-space:nowrap}
  .gridtable{min-width:850px}.notice{margin:12px 0}.mapping select{min-width:0}
 }
+.required{color:#d93645;font-weight:700}
+.more-mapping>summary{font-weight:600;padding:4px 0 10px}
+.more-mapping:not([open])>summary{padding-bottom:0}
+.more-mapping[open]>.fields,.more-mapping[open]>h3,.more-mapping[open]>small{margin-top:12px}
