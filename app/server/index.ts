@@ -6,7 +6,7 @@ import {randomUUID} from 'node:crypto'
 import {fileURLToPath} from 'node:url'
 import {setTimeout as delay} from 'node:timers/promises'
 import {agents,people,person,agent,targets,initialCases,modes,clean,key,ensure,fingerprint,standard,tidy,splitLines,type Item} from './domain.ts'
-import {installAgents,examples} from './agents.ts'
+import {installAgents,examples,ask} from './agents.ts'
 import {plan,report,perform,type Batch} from './reports.ts'
 import {sample,columns,parseFile} from './sheet.ts'
 import {defaults,validateConfig,registerConfigs,probe,type Config} from './config.ts'
@@ -87,6 +87,21 @@ export async function start(dir:string,port:number,pace=310){
   ensure(tokens.get(token)===role,'请登录测试账号')
   return probe(base,c,token,tidy(b.question).slice(0,800))
  })
+ app.post('/api/candidates',async req=>{
+  const b=req.body as any, cfg=configs.find(c=>c.id===b.agent&&c.enabled)
+  ensure(cfg&&Array.isArray(b.items)&&b.items.length<=100,'请选择启用的 Agent，每批最多 100 个身份场景')
+  const result=[]
+  for(const item of b.items){
+   const token=[...tokens.entries()].find(([,id])=>id===item.role)?.[0]
+   if(!token||!accounts.some(a=>a.id===item.role&&a.enabled)){result.push({error:'该身份未登录'});continue}
+   const q=tidy(item.q)
+   if(!q||q.length>800){result.push({error:'问题无效'});continue}
+   const x=await ask(base,cfg.id,token,'V1.2',splitLines(tidy(item.context)).slice(0,8),q,false,configs)
+   const parts=x.steps.at(-1)?.parts||[]
+   result.push({error:x.error||(x.expired?'登录失效':x.unknown?'存在未知事件':''),suggest:standard(parts),parts})
+  }
+  return result
+ })
  app.get('/api/state',async req=>{
   const id=String((req.query as any).agent||'bi')
   ensure(agent(id),'请选择 Agent')
@@ -160,6 +175,13 @@ export async function start(dir:string,port:number,pace=310){
  app.post('/api/cases',async req=>{
   const b=req.body as any
   const rows=changes(b.items,!!b.bulk)
+  if(b.assignFrom){
+   const old=cases.find(c=>key(c)===b.assignFrom&&c.role==='unassigned'&&!c.approved)
+   ensure(old&&rows.every(r=>r.c.agent===old.agent&&r.c.code===old.code&&r.c.role!=='unassigned'&&!r.old&&!r.error),'草稿已变化或目标身份已有用例')
+   const result=commit(rows)
+   cases.splice(cases.indexOf(old),1);saveCases()
+   return result
+  }
   if(b.preview)return rows
   if(b.bulk){
    ensure(rows.every((r,i)=>(r.old?.rev||0)===(b.items[i].oldRev||0)),'数据发生变化，请重新预览')

@@ -255,13 +255,20 @@
    <template v-if="s.map">
    <div class="spread"><h3>② 确认字段映射</h3><small>{{s.map.saved?'已复用上次映射':'已根据列名推荐'}} · {{s.map.rows.length}} 行</small></div>
    <div class="fields mapping"><label v-for="(col,i) in s.state.columns">{{col}}<select v-model="s.map.mapping[i]" @change="clearPreview"><option :value="-1">未映射</option><option v-for="(h,j) in s.map.headers" :value="j">{{h||'空列'}}</option></select></label>
-   <label>缺省身份<select v-model="s.importRole" @change="clearPreview"><option v-for="p in roles" :value="p.id">{{p.name}}</option></select></label></div>
+    </div>
+    <h3>缺省测试身份（可多选）</h3>
+    <div class="fields"><label class="choice" v-for="p in s.identityOptions||[]"><input type="checkbox" :value="p.id" v-model="s.importRoles" @change="clearPreview">{{p.name}}</label></div>
+    <small>Excel 已填写身份的行使用原身份。未填写的行按所选身份展开；不选择时保存为待分配草稿。</small>
    <small>预期为空时存为草稿。缺少规则时，纯数字和百分比按数值判断，其他内容待人工复核。</small>
    <button class="btn" @click="act(preview)" :disabled="s.busy">预览导入</button>
    <template v-if="s.previews.length">
     <h3>③ 核对变更</h3>
-    <div class="importrows"><div class="preview" v-for="(x,i) in s.previews"><b :class="x.error?'red':'blue'">{{i+2}} · {{x.status}}</b><div>{{x.c.code}} · {{who(x.c.role)?.name||x.c.role}} · {{x.c.q}}<small :class="{red:x.error}">{{x.error||(x.status==='修订'?'原预期 '+x.old.gold+' → ':'')+(x.c.gold||'草稿')+(x.inferred?' · 疑似同题，请确认编号':'')}}</small></div></div></div>
-    <label class="row"><input type="checkbox" v-model="s.confirmed">已确认身份、变更和非空预期，可作为正式标准</label>
+    <button class="btn" :disabled="s.busy" @click="act(collectCandidates)">批量调用 Agent 获取候选答案</button>
+    <div class="importrows"><div class="preview" v-for="(x,i) in s.previews"><b :class="x.error?'red':'blue'">{{i+2}} · {{x.status}}</b><div>{{x.c.code}} · {{who(x.c.role)?.name||x.c.role}} · {{x.c.q}}<small :class="{red:x.error}">{{x.error||(x.status==='修订'?'原预期 '+x.old.gold+' → ':'')+(x.inferred?' · 疑似同题，请确认编号':'')}}</small>
+     <template v-if="!x.error"><label>预期候选<input v-model="x.c.gold" @input="s.confirmed=false" placeholder="留空保存草稿"></label><label>判定规则<select v-model="x.c.mode" @change="s.confirmed=false"><option v-for="m in s.state.modes">{{m}}</option></select></label></template>
+    </div></div></div>
+    <label class="row"><input type="checkbox" v-model="s.confirmed">已核对本批已分配身份的非空预期和规则，确认为正式标准</label>
+    <small>候选答案需结合业务依据核对。未勾选或缺少身份、预期的条目保存为草稿。</small>
    </template>
    </template>
   </template>
@@ -281,7 +288,7 @@
   <button class="btn" @click="close">{{['gate','guide','detail'].includes(s.modal)?'关闭':'取消'}}</button>
   <button v-if="s.modal==='run'" class="btn primary" :disabled="s.busy||!selected.length" @click="act(newRun)"><ic n="Play" :size="15"></ic>{{selected.some(c=>c.role===s.role)&&!s.expired?'创建并运行':'创建批次'}}</button>
   <button v-if="s.modal==='edit'" class="btn primary" :disabled="s.busy" @click="act(saveCase)">保存用例</button>
-  <button v-if="s.modal==='import'" class="btn primary" :disabled="s.busy||!s.confirmed||!s.previews.length||s.previews.some(x=>x.error)" @click="act(commit)">确认导入</button>
+  <button v-if="s.modal==='import'" class="btn primary" :disabled="s.busy||!s.previews.length||s.previews.some(x=>x.error)" @click="act(commit)">确认导入</button>
   <template v-if="s.modal==='reference'"><button class="btn" :disabled="!s.linkKey||s.busy" @click="act(()=>link(true))">确认关联</button><button class="btn primary" :disabled="s.busy" @click="act(()=>link(false))">另存草稿</button></template>
   <template v-if="s.modal==='detail'">
    <button class="btn primary" v-if="r.trial&&s.line.actual&&s.line.state==='review'" @click="edit(s.line.c,true)">用回答起草预期</button>

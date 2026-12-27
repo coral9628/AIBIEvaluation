@@ -23,7 +23,7 @@ const app=createApp({
  const currentRole=computed(()=>s.r?.roles.find((x:any)=>x.role===s.role))
  const base=computed(()=>s.state.runs.find((x:any)=>x.id===s.r?.base))
  const baselineOptions=computed(()=>s.state.runs.filter((x:any)=>!x.trial&&x.target!==s.config.target&&x.done===x.total))
- function who(id:string){return s.state.people.find((x:any)=>x.id===id)}
+ function who(id:string){return s.state.people.find((x:any)=>x.id===id)||(id==='unassigned'?{id,name:'待分配',avatar:'待',scope:'尚未选择'}:undefined)}
  function tell(t:string){s.toast=t;clearTimeout(toastTimer);toastTimer=setTimeout(()=>s.toast='',3800)}
  async function api(path:string,b?:any){
   const res=await fetch('/api/'+path,{method:b?'POST':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(b?{'Content-Type':b instanceof File?'application/octet-stream':'application/json'}:{})},body:b instanceof File?b:b?JSON.stringify(b):undefined})
@@ -90,7 +90,9 @@ const app=createApp({
   }
  }
  function showRun(c?:any,drafts=false){
-  const all=drafts?s.state.cases.filter((x:any)=>!x.approved):valid.value
+  const all=drafts?s.state.cases.filter((x:any)=>!x.approved&&x.role!=='unassigned'):valid.value
+  if(!c&&!all.length){tell('请先编辑草稿并分配测试身份');return}
+  if(c?.role==='unassigned'){tell('请先编辑并分配测试身份');return}
   const trial=drafts||c&&!c.approved
   s.config={target:'V1.2',snapshot:'2026-11-A',scope:c?'单题':'全量',pick:c?key(c):key(all[0]),group:c?.group||groups.value[0],roles:c?[c.role]:unique(all.map((x:any)=>x.role)),
    fault:'',trial:!!trial,base:''}
@@ -151,8 +153,8 @@ const app=createApp({
   if(!checked)e.variants=e.variants.filter((v:any)=>v.role!==id||v.rev)
  }
  function edit(c?:any,approved=false){
-  const variants=c?s.state.cases.filter((x:any)=>x.code===c.code):[{role:s.role,mode:'精确匹配',gold:'',approved:true,context:'',forbid:'',proof:'',risk:false}]
-  s.editing={code:c?.code||'',q:c?.q||'',group:c?.group||a.value.groups[0],locked:!!c,variants:clone(variants),focus:c?.role||s.role}
+  const variants=c?.role==='unassigned'?[]:c?s.state.cases.filter((x:any)=>x.code===c.code):[{role:s.role,mode:'精确匹配',gold:'',approved:true,context:'',forbid:'',proof:'',risk:false}]
+  s.editing={code:c?.code||'',q:c?.q||'',group:c?.group||a.value.groups[0],locked:!!c,variants:clone(variants),focus:c?.role||s.role,assignFrom:c?.role==='unassigned'?key(c):''}
   const v=s.editing.variants.find((x:any)=>x.role===c?.role)
   if(v&&approved){v.approved=true;[v.mode,v.gold]=s.line.suggest}
   if(v&&s.editing.variants.length>1)s.editing.variants=[v,...s.editing.variants.filter((x:any)=>x!==v)]
@@ -171,7 +173,7 @@ const app=createApp({
   if(!e.variants.length)throw Error('请至少选择一个测试身份')
   const id=e.code.trim()||'T'+crypto.randomUUID().slice(0,8)
   const items=e.variants.map((v:any)=>({...v,code:id,agent:s.agent,q:e.q,group:e.group}))
-  const j=await api('cases',{items})
+  const j=await api('cases',{items,assignFrom:e.assignFrom})
   await go('bank');s.query=id;tell(j.n?'已保存 '+j.n+' 个身份场景':'内容未变化')
  }
  async function getHistory(){s.history=await api('history?agent='+s.agent);s.pageNum=1}
@@ -186,7 +188,7 @@ const app=createApp({
   if(s.versionKey===key(v)){s.versionKey='';return}
   s.revisions=await api('revisions?key='+encodeURIComponent(key(v)));s.versionKey=key(v)
  }
- function openImport(){s.map=null;s.uploaded='';s.previews=[];s.importRole=s.role;s.confirmed=false;modal('import')}
+ function openImport(){s.map=null;s.uploaded='';s.previews=[];s.importRoles=[];s.confirmed=false;s.identityOptions=[];modal('import');void refreshIdentityOptions()}
  async function openConfigs(){
   s.configs=await api('configs');s.agentConfig=clone(s.configs.find((x:any)=>x.id===s.agent)||s.configs[0])
   s.probeResult=null;s.probeQuestion='我有权查看的 11 月 GMV 合计是多少？';modal('configs')
@@ -233,15 +235,33 @@ const app=createApp({
  async function preview(){
   const m=s.map
   if(m.mapping[1]<0)throw Error('请指定问题所在列')
-  const items=m.rows.map((row:string[])=>{
+  const items=m.rows.flatMap((row:string[])=>{
    const [code,q,gold,test,mode,group,context,forbid,proof,risk]=m.mapping.map((i:number)=>row[i]||'')
-   const role=test?(roles.value.find((p:any)=>p.name===test||p.id===test)?.id||test):s.importRole
-   return {agent:s.agent,code,q,gold,role,mode:mode||(/^[-+]?\d+(\.\d+)?%?$/.test(gold)?'数值':'人工复核'),group,context,forbid,proof,risk:['是','1','true'].includes(risk),approved:!!gold}
+   const assigned=test?[roles.value.find((p:any)=>p.name===test||p.id===test)?.id||test]:(s.importRoles.length?s.importRoles:['unassigned'])
+   const id=code||'T'+crypto.randomUUID().slice(0,8)
+   return assigned.map((role:string)=>({agent:s.agent,code:id,q,gold,role,mode:mode||(/^[-+]?\d+(\.\d+)?%?$/.test(gold)?'数值':'人工复核'),group,context,forbid,proof,risk:['是','1','true'].includes(risk),approved:false}))
   })
   s.previews=await api('cases',{items,bulk:true,preview:true});s.confirmed=false
  }
+ async function collectCandidates(){
+  const pending=s.previews.filter((x:any)=>!x.error&&!x.c.gold&&x.c.role!=='unassigned')
+  if(!pending.length)throw Error('请先选择测试身份，并预览缺少预期的用例')
+  let ok=0,failed=0
+  for(let i=0;i<pending.length;i+=50){
+   const chunk=pending.slice(i,i+50)
+   const results=await api('candidates',{agent:s.agent,items:chunk.map((x:any)=>x.c)})
+   results.forEach((v:any,j:number)=>{
+    const c=chunk[j].c
+    if(v.error||!v.suggest?.[1]){failed++;return}
+    c.mode=v.suggest[0];c.gold=v.suggest[1];c.approved=false
+    c.proof='Agent 首次回答候选，待人工核准';ok++
+   })
+  }
+  s.previews=await api('cases',{items:s.previews.map((x:any)=>x.c),bulk:true,preview:true})
+  s.confirmed=false;tell('已获取 '+ok+' 条候选，'+failed+' 条待处理')
+ }
  async function commit(){
-  const items=s.previews.map((x:any)=>({...x.c,oldRev:x.old?.rev||0}))
+  const items=s.previews.map((x:any)=>({...x.c,approved:!!(s.confirmed&&x.c.gold&&x.c.role!=='unassigned'),oldRev:x.old?.rev||0}))
   const result=await api('cases',{items,bulk:true,headers:s.map.headers,mapping:s.map.mapping})
   await go('bank');tell('写入 '+result.n+' 条，已跳过 '+result.skipped+' 条重复数据')
  }
@@ -253,7 +273,7 @@ const app=createApp({
   const el=document.createElement('a');el.href=url;el.download=a.value.name+'_'+m.target+'_'+m.id.slice(0,6)+'.csv';el.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
  }
  onMounted(()=>{void act(()=>init());window.addEventListener('keydown',e=>{if(e.key==='Escape')close()})})
- return {s,r,a,fmt,who,me,roles,valid,groups,currentRole,base,baselineOptions,act,close,modal,init,login,go,nav,selected,showRun,chooseBase,newRun,start,pause,tab,tabs,rows,slice,pages,detail,review,edit,addRole,saveCase,openHist,link,candidates,showReference,revisions,openImport,parse,preview,clearPreview,commit,download,key,hints,names,symbols,diffType,unique,openConfigs,selectConfig,addConfig,preset,saveConfig,testConfig,openAccounts,selectAccount,newAccount,saveAccount,loginForSelection,toggleIdentity}
+ return {s,r,a,fmt,who,me,roles,valid,groups,currentRole,base,baselineOptions,act,close,modal,init,login,go,nav,selected,showRun,chooseBase,newRun,start,pause,tab,tabs,rows,slice,pages,detail,review,edit,addRole,saveCase,openHist,link,candidates,showReference,revisions,openImport,parse,preview,clearPreview,commit,download,key,hints,names,symbols,diffType,unique,openConfigs,selectConfig,addConfig,preset,saveConfig,testConfig,openAccounts,selectAccount,newAccount,saveAccount,loginForSelection,toggleIdentity,collectCandidates}
  }
 })
 app.component('ic',{props:{n:String,size:{type:Number,default:17}},setup(p:any){return ()=>h('svg',{width:p.size,height:p.size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':1.8,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':true},(icons[p.n||'']||[]).map(([tag,attrs]:any)=>h(tag,attrs)))}})

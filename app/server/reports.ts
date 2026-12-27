@@ -11,7 +11,7 @@ export function summarizeLine(l:Line){
 }
 export function plan(id:string,target:string,snapshot:string,items:Item[],base?:Batch,fault='',trial=false):Batch{
  ensure(agent(id)&&targets.includes(target)&&['2026-11-A','2026-11-B'].includes(snapshot),'评测条件无效')
- ensure(items.length&&items.every(c=>c.agent===id&&c.approved!==trial),'请选择有效用例，草稿需单独试跑')
+ ensure(items.length&&items.every(c=>c.agent===id&&person(c.role)&&c.approved!==trial),'请选择已分配身份的有效用例，草稿需单独试跑')
  ensure(!base||(!base.trial&&base.agent===id&&base.lines.every(l=>l.attempts.length)&&base.target!==target),'基线需为同一 Agent 其他版本的已完成正式记录')
  const now=Date.now()
  return {id:randomUUID(),label:(trial?'试跑':'回归')+' · '+target,agent:id,target,at:now,snapshot,base:base?.id||'',trial,policy:'R1',limit:agent(id),active:'',pause:'',fault,used:false,

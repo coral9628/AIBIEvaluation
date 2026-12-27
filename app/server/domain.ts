@@ -25,7 +25,7 @@ export const fingerprint=(c:any)=>JSON.stringify([c.q,c.context,c.mode,c.gold,c.
 export type Item={agent:string,code:string,group:string,q:string,role:string,context:string,mode:string,gold:string,forbid:string,proof:string,risk:boolean,approved:boolean,rev:number,link?:string}
 export function clean(raw:any):Item {
   const c:Item={agent:tidy(raw.agent),code:tidy(raw.code),q:tidy(raw.q),group:tidy(raw.group)||'其他',context:tidy(raw.context),role:tidy(raw.role),gold:tidy(raw.gold),mode:tidy(raw.mode)||'人工复核',proof:tidy(raw.proof),forbid:tidy(raw.forbid),risk:!!raw.risk,approved:!!raw.approved,rev:0}
-  ensure(agent(c.agent)&&person(c.role),'Agent 或测试身份无效')
+  ensure(agent(c.agent)&&(person(c.role)||c.role==='unassigned'&&!c.approved),'Agent 或测试身份无效')
   ensure(/^[\p{L}\p{N}_.-]{1,48}$/u.test(c.code),'编号限 48 位文字、数字、点、横线或下划线')
   ensure(c.q&&c.q.length<=800&&c.group.length<=40,'需要问题，问题限 800 字，分类限 40 字')
   ensure(modes.includes(c.mode),'不支持的判定规则')
